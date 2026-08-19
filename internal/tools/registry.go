@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"sort"
 
 	"github.com/0xIDA/htb-mcp-server/pkg/htb"
 	"github.com/0xIDA/htb-mcp-server/pkg/mcp"
@@ -96,9 +97,10 @@ func (r *Registry) GetTool(name string) (Tool, bool) {
 
 // GetTools returns all registered tools in MCP format
 func (r *Registry) GetTools() []mcp.Tool {
-	var tools []mcp.Tool
-
-	for _, tool := range r.tools {
+	names := r.ListToolNames()
+	tools := make([]mcp.Tool, 0, len(names))
+	for _, name := range names {
+		tool := r.tools[name]
 		tools = append(tools, mcp.Tool{
 			Name:        tool.Name(),
 			Description: tool.Description(),
@@ -121,9 +123,10 @@ func (r *Registry) ExecuteTool(ctx context.Context, name string, args map[string
 
 // ListToolNames returns a list of all registered tool names
 func (r *Registry) ListToolNames() []string {
-	var names []string
+	names := make([]string, 0, len(r.tools))
 	for name := range r.tools {
 		names = append(names, name)
 	}
+	sort.Strings(names)
 	return names
 }

@@ -76,14 +76,13 @@ func (t *ListChallenges) Execute(ctx context.Context, args map[string]interface{
 		difficultyFilter = d
 	}
 
-	page := 1
-	if p, ok := args["page"].(float64); ok {
-		page = int(p)
+	page, err := positiveIntArg(args, "page", 1, 10000)
+	if err != nil {
+		return nil, err
 	}
-
-	perPage := 20
-	if pp, ok := args["per_page"].(float64); ok {
-		perPage = int(pp)
+	perPage, err := positiveIntArg(args, "per_page", 20, 100)
+	if err != nil {
+		return nil, err
 	}
 
 	// Build endpoint URL based on status

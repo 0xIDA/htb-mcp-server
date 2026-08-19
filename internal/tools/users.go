@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	"github.com/0xIDA/htb-mcp-server/pkg/htb"
 	"github.com/0xIDA/htb-mcp-server/pkg/mcp"
@@ -33,14 +34,26 @@ func (t *GetUserProfile) Schema() mcp.ToolSchema {
 }
 
 func (t *GetUserProfile) Execute(ctx context.Context, args map[string]interface{}) (*mcp.CallToolResponse, error) {
-	// Make API request to get user info
 	data, err := t.client.GetWithParsing(ctx, "/user/info", "info")
 	if err != nil {
 		return nil, fmt.Errorf("failed to get user profile: %w", err)
 	}
 
-	// Create JSON content
-	content, err := mcp.CreateJSONContent(data)
+	profile, ok := data.(map[string]interface{})
+	if !ok {
+		return nil, fmt.Errorf("unexpected user profile response")
+	}
+
+	if accountID, ok := integerValue(profile["account_id"]); ok {
+		experience, err := t.client.GetExperienceWithParsing(ctx, "/account/"+strconv.Itoa(accountID), "")
+		if err == nil {
+			profile["xp"] = summarizeExperience(experience)
+		} else {
+			profile["xp_status"] = "unavailable"
+		}
+	}
+
+	content, err := mcp.CreateJSONContent(profile)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create JSON content: %w", err)
 	}
@@ -48,6 +61,59 @@ func (t *GetUserProfile) Execute(ctx context.Context, args map[string]interface{
 	return &mcp.CallToolResponse{
 		Content: []mcp.Content{content},
 	}, nil
+}
+
+func integerValue(value interface{}) (int, bool) {
+	switch value := value.(type) {
+	case float64:
+		if value != float64(int(value)) {
+			return 0, false
+		}
+		return int(value), true
+	case int:
+		return value, true
+	default:
+		return 0, false
+	}
+}
+
+func summarizeExperience(value interface{}) map[string]interface{} {
+	experience, ok := value.(map[string]interface{})
+	if !ok {
+		return map[string]interface{}{"status": "unavailable"}
+	}
+
+	summary := make(map[string]interface{})
+	for _, key := range []string{"level", "levelTitle", "totalExperiencePoints", "levelExperiencePoints", "experienceUntilNextLevel"} {
+		if field, exists := experience[key]; exists {
+			summary[key] = field
+		}
+	}
+	if streakData, ok := experience["streakData"].(map[string]interface{}); ok {
+		if streak, exists := streakData["counter"]; exists {
+			summary["weeklyStreak"] = streak
+		}
+	}
+	if level, ok := integerValue(experience["level"]); ok && level > 0 {
+		summary["rank"] = xpRank(level)
+		summary["grade"] = xpGrade(level)
+	}
+
+	return summary
+}
+
+func xpRank(level int) string {
+	ranks := []string{"Beginner", "Apprentice", "Skilled", "Professional", "Master", "Prodigy", "Grandmaster"}
+	index := (level - 1) / 15
+	if index >= len(ranks) {
+		return ranks[len(ranks)-1]
+	}
+	return ranks[index]
+}
+
+func xpGrade(level int) string {
+	grades := []string{"I", "II", "III"}
+	return grades[((level-1)%15)/5]
 }
 
 // GetUserProgress tool for getting user progress and statistics

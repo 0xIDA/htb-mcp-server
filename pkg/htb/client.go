@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/0xIDA/htb-mcp-server/pkg/config"
 )
@@ -39,6 +40,11 @@ func (c *Client) RequestV5(ctx context.Context, method, endpoint string, body in
 	return c.requestURL(ctx, method, c.config.GetHTBAPIURLV5(endpoint), body)
 }
 
+// RequestExperience makes an authenticated HTTP request against the HTB Experience API.
+func (c *Client) RequestExperience(ctx context.Context, method, endpoint string, body interface{}) (*http.Response, error) {
+	return c.requestURL(ctx, method, c.config.GetHTBExperienceAPIURL(endpoint), body)
+}
+
 func (c *Client) requestURL(ctx context.Context, method, url string, body interface{}) (*http.Response, error) {
 	var reqBody io.Reader
 
@@ -66,23 +72,35 @@ func (c *Client) requestURL(ctx context.Context, method, url string, body interf
 		req.Header.Set("Content-Type", "application/json")
 	}
 
+	return c.do(req)
+}
+
+func (c *Client) do(req *http.Request) (*http.Response, error) {
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("failed to execute request: %w", err)
 	}
 
-	// Check for authentication errors
-	if resp.StatusCode == 302 && resp.Header.Get("Location") != "" {
-		resp.Body.Close()
-		return nil, fmt.Errorf("HTB token appears invalid or expired")
+	if resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices {
+		return resp, nil
 	}
 
-	if resp.StatusCode == 401 {
-		resp.Body.Close()
-		return nil, fmt.Errorf("unauthorized: HTB token is invalid")
+	defer resp.Body.Close()
+	var payload struct {
+		Message string `json:"message"`
+		Error   string `json:"error"`
+	}
+	_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&payload)
+
+	message := strings.TrimSpace(payload.Message)
+	if message == "" {
+		message = strings.TrimSpace(payload.Error)
+	}
+	if message == "" {
+		message = http.StatusText(resp.StatusCode)
 	}
 
-	return resp, nil
+	return nil, &HTBAPIError{StatusCode: resp.StatusCode, Message: message}
 }
 
 // Get makes a GET request to the HTB API
@@ -114,9 +132,23 @@ func (c *Client) GetV5(ctx context.Context, endpoint string) (*http.Response, er
 	return c.RequestV5(ctx, http.MethodGet, endpoint, nil)
 }
 
+// GetExperience makes a GET request to the HTB Experience API.
+func (c *Client) GetExperience(ctx context.Context, endpoint string) (*http.Response, error) {
+	return c.RequestExperience(ctx, http.MethodGet, endpoint, nil)
+}
+
 // GetV5WithParsing GETs from v5 and parses JSON.
 func (c *Client) GetV5WithParsing(ctx context.Context, endpoint, field string) (interface{}, error) {
 	resp, err := c.GetV5(ctx, endpoint)
+	if err != nil {
+		return nil, err
+	}
+	return c.ParseResponse(resp, field)
+}
+
+// GetExperienceWithParsing GETs from the Experience API and parses JSON.
+func (c *Client) GetExperienceWithParsing(ctx context.Context, endpoint, field string) (interface{}, error) {
+	resp, err := c.GetExperience(ctx, endpoint)
 	if err != nil {
 		return nil, err
 	}
@@ -137,15 +169,7 @@ func (c *Client) PostEmpty(ctx context.Context, endpoint string) (*http.Response
 	req.Header.Set("Origin", "https://app.hackthebox.com")
 	req.Header.Set("Referer", "https://app.hackthebox.com/")
 	req.Header.Set("Content-Length", "0")
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("failed to execute request: %w", err)
-	}
-	if resp.StatusCode == 401 {
-		resp.Body.Close()
-		return nil, fmt.Errorf("unauthorized: HTB token is invalid")
-	}
-	return resp, nil
+	return c.do(req)
 }
 
 // PostEmptyWithParsing POSTs empty body and parses JSON.
@@ -183,7 +207,12 @@ func (c *Client) ParseResponse(resp *http.Response, field string) (interface{}, 
 		return result, nil
 	}
 
-	return result[field], nil
+	value, ok := result[field]
+	if !ok {
+		return nil, fmt.Errorf("response is missing expected field %q", field)
+	}
+
+	return value, nil
 }
 
 // GetWithParsing performs a GET request and parses the response

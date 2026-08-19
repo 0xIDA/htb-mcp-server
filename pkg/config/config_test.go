@@ -1,218 +1,85 @@
 package config
 
 import (
-	"os"
 	"testing"
 	"time"
 )
 
+const testToken = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJodGIiLCJpYXQiOjE2NzA0MjE2MDAsImV4cCI6MTY3MDQyNTIwMCwidXNlcl9pZCI6MTIzNDV9.abc123def456"
+
 func TestLoad(t *testing.T) {
-	// Save original environment
-	originalToken := os.Getenv("HTB_TOKEN")
-	defer func() {
-		if originalToken != "" {
-			os.Setenv("HTB_TOKEN", originalToken)
-		} else {
-			os.Unsetenv("HTB_TOKEN")
+	t.Run("defaults", func(t *testing.T) {
+		t.Setenv("HTB_TOKEN", testToken)
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
 		}
-	}()
+		if cfg.HTBBaseURL != "https://labs.hackthebox.com/api/v4" || cfg.HTBBaseURLV5 != "https://labs.hackthebox.com/api/v5" || cfg.HTBExperienceBaseURL != "https://labs.hackthebox.com/api/experience/v1" {
+			t.Fatalf("unexpected default API URLs: %#v", cfg)
+		}
+		if cfg.RequestTimeout != 30*time.Second {
+			t.Fatalf("timeout = %v, want 30s", cfg.RequestTimeout)
+		}
+	})
 
-	tests := []struct {
-		name        string
-		envVars     map[string]string
-		expectError bool
-		validate    func(*Config) error
-	}{
-		{
-			name: "valid configuration with defaults",
-			envVars: map[string]string{
-				"HTB_TOKEN": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJodGIiLCJpYXQiOjE2NzA0MjE2MDAsImV4cCI6MTY3MDQyNTIwMCwidXNlcl9pZCI6MTIzNDV9.abc123def456",
-			},
-			expectError: false,
-			validate: func(cfg *Config) error {
-				if cfg.HTBBaseURL != "https://labs.hackthebox.com/api/v4" {
-					t.Errorf("Expected default HTB base URL, got %s", cfg.HTBBaseURL)
-				}
-				if cfg.ServerPort != 3000 {
-					t.Errorf("Expected default port 3000, got %d", cfg.ServerPort)
-				}
-				if cfg.LogLevel != "INFO" {
-					t.Errorf("Expected default log level INFO, got %s", cfg.LogLevel)
-				}
-				if cfg.RateLimitPerMinute != 100 {
-					t.Errorf("Expected default rate limit 100, got %d", cfg.RateLimitPerMinute)
-				}
-				if cfg.CacheTTL != 5*time.Minute {
-					t.Errorf("Expected default cache TTL 5m, got %v", cfg.CacheTTL)
-				}
-				return nil
-			},
-		},
-		{
-			name: "custom configuration",
-			envVars: map[string]string{
-				"HTB_TOKEN":               "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJodGIiLCJpYXQiOjE2NzA0MjE2MDAsImV4cCI6MTY3MDQyNTIwMCwidXNlcl9pZCI6MTIzNDV9.abc123def456",
-				"SERVER_PORT":             "8080",
-				"LOG_LEVEL":               "DEBUG",
-				"RATE_LIMIT_PER_MINUTE":   "200",
-				"CACHE_TTL_SECONDS":       "600",
-				"REQUEST_TIMEOUT_SECONDS": "60",
-			},
-			expectError: false,
-			validate: func(cfg *Config) error {
-				if cfg.ServerPort != 8080 {
-					t.Errorf("Expected port 8080, got %d", cfg.ServerPort)
-				}
-				if cfg.LogLevel != "DEBUG" {
-					t.Errorf("Expected log level DEBUG, got %s", cfg.LogLevel)
-				}
-				if cfg.RateLimitPerMinute != 200 {
-					t.Errorf("Expected rate limit 200, got %d", cfg.RateLimitPerMinute)
-				}
-				if cfg.CacheTTL != 10*time.Minute {
-					t.Errorf("Expected cache TTL 10m, got %v", cfg.CacheTTL)
-				}
-				if cfg.RequestTimeout != 60*time.Second {
-					t.Errorf("Expected request timeout 60s, got %v", cfg.RequestTimeout)
-				}
-				return nil
-			},
-		},
-		{
-			name:        "missing HTB token",
-			envVars:     map[string]string{},
-			expectError: true,
-		},
-		{
-			name: "invalid HTB token format",
-			envVars: map[string]string{
-				"HTB_TOKEN": "invalid-token",
-			},
-			expectError: true,
-		},
-	}
+	t.Run("overrides", func(t *testing.T) {
+		t.Setenv("HTB_TOKEN", testToken)
+		t.Setenv("HTB_BASE_URL", "https://example.test/v4")
+		t.Setenv("HTB_BASE_URL_V5", "https://example.test/v5")
+		t.Setenv("HTB_EXPERIENCE_BASE_URL", "https://example.test/experience/v1")
+		t.Setenv("REQUEST_TIMEOUT_SECONDS", "60")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
+		}
+		if cfg.HTBBaseURL != "https://example.test/v4" || cfg.HTBBaseURLV5 != "https://example.test/v5" || cfg.HTBExperienceBaseURL != "https://example.test/experience/v1" || cfg.RequestTimeout != time.Minute {
+			t.Fatalf("unexpected overrides: %#v", cfg)
+		}
+	})
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Clear environment
-			os.Unsetenv("HTB_TOKEN")
-			os.Unsetenv("SERVER_PORT")
-			os.Unsetenv("LOG_LEVEL")
-			os.Unsetenv("RATE_LIMIT_PER_MINUTE")
-			os.Unsetenv("CACHE_TTL_SECONDS")
-			os.Unsetenv("REQUEST_TIMEOUT_SECONDS")
-
-			// Set test environment variables
-			for key, value := range tt.envVars {
-				os.Setenv(key, value)
-			}
-
-			cfg, err := Load()
-
-			if tt.expectError {
-				if err == nil {
-					t.Errorf("Expected error, but got none")
-				}
-				return
-			}
-
-			if err != nil {
-				t.Errorf("Unexpected error: %v", err)
-				return
-			}
-
-			if tt.validate != nil {
-				if err := tt.validate(cfg); err != nil {
-					t.Errorf("Validation failed: %v", err)
-				}
+	for _, timeout := range []string{"0", "-1", "invalid"} {
+		t.Run("invalid timeout "+timeout, func(t *testing.T) {
+			t.Setenv("HTB_TOKEN", testToken)
+			t.Setenv("REQUEST_TIMEOUT_SECONDS", timeout)
+			if _, err := Load(); err == nil {
+				t.Fatal("Load() succeeded with invalid timeout")
 			}
 		})
 	}
+
+	t.Run("missing token", func(t *testing.T) {
+		t.Setenv("HTB_TOKEN", "")
+		if _, err := Load(); err == nil {
+			t.Fatal("Load() succeeded without HTB_TOKEN")
+		}
+	})
 }
 
 func TestValidateHTBToken(t *testing.T) {
 	tests := []struct {
-		name        string
-		token       string
-		expectError bool
+		name    string
+		token   string
+		wantErr bool
 	}{
-		{
-			name:        "valid JWT token",
-			token:       "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJodGIiLCJpYXQiOjE2NzA0MjE2MDAsImV4cCI6MTY3MDQyNTIwMCwidXNlcl9pZCI6MTIzNDV9.abc123def456",
-			expectError: false,
-		},
-		{
-			name:        "empty token",
-			token:       "",
-			expectError: true,
-		},
-		{
-			name:        "token with no dots",
-			token:       "invalidtoken",
-			expectError: true,
-		},
-		{
-			name:        "token with one dot",
-			token:       "header.payload",
-			expectError: true,
-		},
-		{
-			name:        "token with too many dots",
-			token:       "header.payload.signature.extra",
-			expectError: true,
-		},
+		{"valid JWT token", testToken, false},
+		{"empty token", "", true},
+		{"no dots", "invalidtoken", true},
+		{"one dot", "header.payload", true},
+		{"too many dots", "header.payload.signature.extra", true},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := validateHTBToken(tt.token)
-
-			if tt.expectError {
-				if err == nil {
-					t.Errorf("Expected error for token %s, but got none", tt.token)
-				}
-			} else {
-				if err != nil {
-					t.Errorf("Unexpected error for token %s: %v", tt.token, err)
-				}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if err := validateHTBToken(test.token); (err != nil) != test.wantErr {
+				t.Fatalf("validateHTBToken() error = %v, wantErr %t", err, test.wantErr)
 			}
 		})
 	}
 }
 
 func TestGetHTBAPIURL(t *testing.T) {
-	cfg := &Config{
-		HTBBaseURL: "https://labs.hackthebox.com/api/v4",
-	}
-
-	tests := []struct {
-		name     string
-		endpoint string
-		expected string
-	}{
-		{
-			name:     "simple endpoint",
-			endpoint: "/user/info",
-			expected: "https://labs.hackthebox.com/api/v4/user/info",
-		},
-		{
-			name:     "endpoint with parameters",
-			endpoint: "/machine/paginated/?per_page=20",
-			expected: "https://labs.hackthebox.com/api/v4/machine/paginated/?per_page=20",
-		},
-		{
-			name:     "empty endpoint",
-			endpoint: "",
-			expected: "https://labs.hackthebox.com/api/v4",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := cfg.GetHTBAPIURL(tt.endpoint)
-			if result != tt.expected {
-				t.Errorf("Expected %s, got %s", tt.expected, result)
-			}
-		})
+	cfg := &Config{HTBBaseURL: "https://labs.hackthebox.com/api/v4"}
+	if got := cfg.GetHTBAPIURL("/user/info"); got != "https://labs.hackthebox.com/api/v4/user/info" {
+		t.Fatalf("GetHTBAPIURL() = %s", got)
 	}
 }

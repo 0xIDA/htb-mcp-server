@@ -14,16 +14,8 @@ type Config struct {
 	HTBBaseURL string
 	// HTBBaseURLV5 is used for endpoints that only exist on API v5 (e.g. machine flag own).
 	HTBBaseURLV5 string
-
-	// Server Configuration
-	ServerPort int
-	LogLevel   string
-
-	// Rate Limiting
-	RateLimitPerMinute int
-
-	// Caching
-	CacheTTL time.Duration
+	// HTBExperienceBaseURL serves the current XP-based profile and streak data.
+	HTBExperienceBaseURL string
 
 	// Timeouts
 	RequestTimeout time.Duration
@@ -33,19 +25,19 @@ type Config struct {
 func Load() (*Config, error) {
 	cfg := &Config{
 		// Default values
-		HTBBaseURL:         "https://labs.hackthebox.com/api/v4",
-		HTBBaseURLV5:       "https://labs.hackthebox.com/api/v5",
-		ServerPort:         3000,
-		LogLevel:           "INFO",
-		RateLimitPerMinute: 100,
-		CacheTTL:           5 * time.Minute,
-		RequestTimeout:     30 * time.Second,
+		HTBBaseURL:           "https://labs.hackthebox.com/api/v4",
+		HTBBaseURLV5:         "https://labs.hackthebox.com/api/v5",
+		HTBExperienceBaseURL: "https://labs.hackthebox.com/api/experience/v1",
+		RequestTimeout:       30 * time.Second,
 	}
 	if v := os.Getenv("HTB_BASE_URL"); v != "" {
 		cfg.HTBBaseURL = v
 	}
 	if v := os.Getenv("HTB_BASE_URL_V5"); v != "" {
 		cfg.HTBBaseURLV5 = v
+	}
+	if v := os.Getenv("HTB_EXPERIENCE_BASE_URL"); v != "" {
+		cfg.HTBExperienceBaseURL = v
 	}
 
 	// Required environment variables
@@ -59,33 +51,12 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("invalid HTB_TOKEN format: %v", err)
 	}
 
-	// Optional environment variables
-	if port := os.Getenv("SERVER_PORT"); port != "" {
-		if p, err := strconv.Atoi(port); err == nil {
-			cfg.ServerPort = p
-		}
-	}
-
-	if logLevel := os.Getenv("LOG_LEVEL"); logLevel != "" {
-		cfg.LogLevel = logLevel
-	}
-
-	if rateLimit := os.Getenv("RATE_LIMIT_PER_MINUTE"); rateLimit != "" {
-		if rl, err := strconv.Atoi(rateLimit); err == nil {
-			cfg.RateLimitPerMinute = rl
-		}
-	}
-
-	if cacheTTL := os.Getenv("CACHE_TTL_SECONDS"); cacheTTL != "" {
-		if ttl, err := strconv.Atoi(cacheTTL); err == nil {
-			cfg.CacheTTL = time.Duration(ttl) * time.Second
-		}
-	}
-
 	if timeout := os.Getenv("REQUEST_TIMEOUT_SECONDS"); timeout != "" {
-		if t, err := strconv.Atoi(timeout); err == nil {
-			cfg.RequestTimeout = time.Duration(t) * time.Second
+		t, err := strconv.Atoi(timeout)
+		if err != nil || t < 1 {
+			return nil, fmt.Errorf("REQUEST_TIMEOUT_SECONDS must be a positive integer")
 		}
+		cfg.RequestTimeout = time.Duration(t) * time.Second
 	}
 
 	return cfg, nil
@@ -111,6 +82,11 @@ func validateHTBToken(token string) error {
 // GetHTBAPIURL returns the full URL for an HTB API endpoint (v4 by default)
 func (c *Config) GetHTBAPIURL(endpoint string) string {
 	return c.HTBBaseURL + endpoint
+}
+
+// GetHTBExperienceAPIURL returns the full URL for an HTB Experience API endpoint.
+func (c *Config) GetHTBExperienceAPIURL(endpoint string) string {
+	return c.HTBExperienceBaseURL + endpoint
 }
 
 // GetHTBAPIURLV5 returns the full URL for an HTB API v5 endpoint.
