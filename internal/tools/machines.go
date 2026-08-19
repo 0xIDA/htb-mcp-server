@@ -66,9 +66,13 @@ func (t *ListMachines) Execute(ctx context.Context, args map[string]interface{})
 		status = s
 	}
 
-	perPage := 20
-	if pp, ok := args["per_page"].(float64); ok {
-		perPage = int(pp)
+	page, err := positiveIntArg(args, "page", 1, 10000)
+	if err != nil {
+		return nil, err
+	}
+	perPage, err := positiveIntArg(args, "per_page", 20, 100)
+	if err != nil {
+		return nil, err
 	}
 
 	difficultyFilter := ""
@@ -84,9 +88,9 @@ func (t *ListMachines) Execute(ctx context.Context, args map[string]interface{})
 	// Build endpoint URL based on status
 	var endpoint string
 	if status == "retired" {
-		endpoint = fmt.Sprintf("/machine/list/retired/paginated/?per_page=%d&sort_by=release-date", perPage)
+		endpoint = fmt.Sprintf("/machine/list/retired/paginated/?page=%d&per_page=%d&sort_by=release-date", page, perPage)
 	} else {
-		endpoint = fmt.Sprintf("/machine/paginated/?per_page=%d", perPage)
+		endpoint = fmt.Sprintf("/machine/paginated/?page=%d&per_page=%d", page, perPage)
 	}
 
 	// Make API request

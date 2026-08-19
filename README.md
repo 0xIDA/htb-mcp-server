@@ -4,7 +4,7 @@ A Model Context Protocol (MCP) server that provides AI assistants with programma
 
 ## Features
 
-The HTB MCP Server exposes **31 tools** for interacting with the HackTheBox platform:
+The HTB MCP Server exposes **33 tools** for interacting with the HackTheBox platform:
 
 ### Challenge Management
 
@@ -37,10 +37,12 @@ The HTB MCP Server exposes **31 tools** for interacting with the HackTheBox plat
 - **`get_sherlock_progress`** - Check solve progress (tasks answered, ownership status)
 - **`submit_sherlock_flag`** - Submit answers for individual Sherlock tasks
 - **`download_sherlock`** - Get signed download URL for Sherlock evidence files
+- **`spawn_sherlock_vm`** - Start a VM-based Sherlock instance
+- **`get_active_virtual_machine`** - Retrieve the active Sherlock or lab VM
 
 ### User Management
 
-- **`get_user_profile`** - Retrieve user profile and statistics
+- **`get_user_profile`** - Retrieve legacy Labs statistics plus the current XP level, rank, grade, and weekly streak
 - **`get_user_progress`** - Get completion status filtered by type (machines, challenges, overview)
 
 ### Platform & Connectivity
@@ -57,7 +59,7 @@ The HTB MCP Server exposes **31 tools** for interacting with the HackTheBox plat
 
 ## Prerequisites
 
-- Go 1.21 or later
+- Go 1.23 or later
 - Valid HackTheBox account with API access
 - HTB API token (JWT format)
 
@@ -91,11 +93,10 @@ The server is configured via environment variables:
 
 ### Optional
 
-- `SERVER_PORT` - Server port (default: 3000)
-- `LOG_LEVEL` - Logging level: DEBUG, INFO, WARN, ERROR (default: INFO)
-- `RATE_LIMIT_PER_MINUTE` - API rate limiting (default: 100)
-- `CACHE_TTL_SECONDS` - Response cache TTL (default: 300)
-- `REQUEST_TIMEOUT_SECONDS` - HTTP request timeout (default: 30)
+- `HTB_BASE_URL` - Override the HTB API v4 base URL for controlled test environments.
+- `HTB_BASE_URL_V5` - Override the HTB API v5 base URL for controlled test environments.
+- `HTB_EXPERIENCE_BASE_URL` - Override the HTB Experience API base URL for controlled test environments.
+- `REQUEST_TIMEOUT_SECONDS` - Positive HTTP request timeout in seconds (default: `30`).
 
 ## Usage
 
@@ -169,11 +170,13 @@ The server implements the MCP protocol over stdio transport. All communication f
 
 ### HTB API Integration
 
-The server integrates with HackTheBox API v4:
+The server uses the HackTheBox v4 API by default, v5 for endpoints available only there, and the Experience API for current XP progression fields.
 
-- Base URL: `https://labs.hackthebox.com/api/v4`
+- Base URLs: `https://labs.hackthebox.com/api/v4`, `https://labs.hackthebox.com/api/v5`, and `https://labs.hackthebox.com/api/experience/v1`
 - Authentication: Bearer token (JWT)
-- Rate limiting: Respects HTB API limits
+- Error handling: Non-2xx HTB responses are returned to MCP clients as tool errors.
+
+`get_user_profile` retains the legacy Labs fields and adds an `xp` object when the Experience API is available. It includes `level`, `levelTitle`, `rank`, `grade`, total XP, current-level XP progress, and `weeklyStreak`.
 
 ## Development
 
@@ -188,9 +191,8 @@ htb-mcp-server/
 │   └── mcp/                  # MCP protocol implementation
 ├── internal/
 │   ├── server/               # MCP server core
-│   └── tools/                # Tool implementations
-├── tests/                    # Test files
-└── docs/                     # Documentation
+│   └── tools/                # Tool implementations and integration tests
+└── scripts/                  # Validation helpers
 ```
 
 ### Adding New Tools
@@ -234,24 +236,17 @@ RUN_LIFECYCLE_TESTS=1 HTB_TOKEN="your.token" go test -tags=integration ./interna
 RUN_FLAG_TESTS=1 HTB_TOKEN="your.token" go test -tags=integration ./internal/tools/ -v -run Flag
 ```
 
-The integration test suite has 20 tests organized in tiers:
-- **Tier 1 (safe reads):** profile, search, list, info endpoints
-- **Tier 2 (gated behind `RUN_LIFECYCLE_TESTS`):** machine start/stop, container spawn/stop
-- **Tier 3 (gated behind `RUN_FLAG_TESTS`):** flag submission with known-bad flag
+Integration tests are organized by impact:
+- **Read-only checks:** profile, search, list, and information endpoints.
+- **Lifecycle checks:** machine start/stop and container spawn/stop, gated behind `RUN_LIFECYCLE_TESTS=1`.
+- **Flag-route checks:** authenticated submission behavior, gated behind `RUN_FLAG_TESTS=1`.
 
 ## Security Considerations
 
 - **Token Security**: Never commit your HTB token to version control
-- **Rate Limiting**: The server implements rate limiting to prevent API abuse
-- **Input Validation**: All user inputs are validated before API calls
-- **Error Handling**: Sensitive information is not exposed in error messages
-
-## Performance
-
-- **Response Time**: < 500ms for 95% of requests
-- **Caching**: Intelligent caching reduces API calls
-- **Concurrency**: Supports multiple concurrent tool executions
-- **Circuit Breaker**: Protects against HTB API outages
+- **Input Validation**: Required IDs and list pagination values are validated before requests are sent.
+- **Error Handling**: Non-success HTB responses are surfaced without including the token.
+- **Credential Handling**: Pass `HTB_TOKEN` through your MCP client environment; never write it to a repository file.
 
 ## Troubleshooting
 
@@ -269,25 +264,11 @@ The integration test suite has 20 tests organized in tiers:
    - Check if corporate firewall blocks HTB API access
 
 3. **"Rate limit exceeded"**
-   - Reduce request frequency
-   - Increase `RATE_LIMIT_PER_MINUTE` if needed
-
-### Debug Mode
-
-Enable debug logging:
-
-```bash
-export LOG_LEVEL=DEBUG
-./htb-mcp-server
-```
+   - Reduce request frequency and retry after the period indicated by HackTheBox.
 
 ### Health Check
 
-Test server connectivity:
-
-```bash
-curl -X POST http://localhost:3000/health
-```
+Because the server uses stdio transport, connect it through an MCP client and call `get_server_status` to verify HTB connectivity.
 
 ## Contributing
 

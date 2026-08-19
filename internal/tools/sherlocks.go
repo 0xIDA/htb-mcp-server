@@ -39,9 +39,9 @@ func (t *ListSherlocks) Schema() mcp.ToolSchema {
 }
 
 func (t *ListSherlocks) Execute(ctx context.Context, args map[string]interface{}) (*mcp.CallToolResponse, error) {
-	perPage := 15
-	if pp, ok := args["per_page"].(float64); ok {
-		perPage = int(pp)
+	perPage, err := positiveIntArg(args, "per_page", 15, 100)
+	if err != nil {
+		return nil, err
 	}
 
 	endpoint := fmt.Sprintf("/sherlocks?per_page=%d", perPage)
